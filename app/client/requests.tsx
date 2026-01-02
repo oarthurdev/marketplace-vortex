@@ -1,11 +1,15 @@
-import { Clock } from 'lucide-react-native';
-import React from 'react';
+import { Clock, Star } from 'lucide-react-native';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   FlatList,
   ActivityIndicator,
+  Pressable,
+  Modal,
+  TextInput,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -28,9 +32,45 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 export default function ClientRequestsScreen() {
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [selectedRequest, setSelectedRequest] = useState<any>(null);
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState('');
+
   const requestsQuery = trpc.requests.myRequests.useQuery();
+  const createReviewMutation = trpc.reviews.create.useMutation();
+  const utils = trpc.useUtils();
 
   const requests = requestsQuery.data || [];
+
+  const handleOpenReview = (request: any) => {
+    setSelectedRequest(request);
+    setRating(0);
+    setComment('');
+    setReviewModalOpen(true);
+  };
+
+  const handleSubmitReview = async () => {
+    if (rating === 0) {
+      Alert.alert('Erro', 'Por favor, selecione uma avaliação');
+      return;
+    }
+
+    try {
+      await createReviewMutation.mutateAsync({
+        providerId: selectedRequest.providerId,
+        serviceRequestId: selectedRequest.id,
+        rating,
+        comment: comment || undefined,
+      });
+
+      Alert.alert('Sucesso', 'Avaliação enviada com sucesso!');
+      setReviewModalOpen(false);
+      utils.requests.myRequests.invalidate();
+    } catch (error: any) {
+      Alert.alert('Erro', error.message || 'Erro ao enviar avaliação');
+    }
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -93,11 +133,73 @@ export default function ClientRequestsScreen() {
                   year: 'numeric',
                 })}
               </Text>
+
+              {item.status === 'completed' && (
+                <Pressable
+                  style={styles.reviewButton}
+                  onPress={() => handleOpenReview(item)}
+                >
+                  <Star size={18} color="#FFB800" />
+                  <Text style={styles.reviewButtonText}>Avaliar Serviço</Text>
+                </Pressable>
+              )}
             </View>
           )}
           keyExtractor={(item) => item.id}
         />
       )}
+
+      <Modal visible={reviewModalOpen} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Avaliar Serviço</Text>
+              <Pressable onPress={() => setReviewModalOpen(false)}>
+                <Text style={styles.cancelText}>Cancelar</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.modalBody}>
+              <Text style={styles.ratingLabel}>Como foi o serviço?</Text>
+              <View style={styles.starsContainer}>
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <Pressable key={star} onPress={() => setRating(star)}>
+                    <Star
+                      size={40}
+                      color={star <= rating ? '#FFB800' : '#E0E0E0'}
+                      fill={star <= rating ? '#FFB800' : 'transparent'}
+                    />
+                  </Pressable>
+                ))}
+              </View>
+
+              <Text style={styles.commentLabel}>Comentário (opcional)</Text>
+              <TextInput
+                style={styles.commentInput}
+                placeholder="Compartilhe sua experiência..."
+                placeholderTextColor="#999"
+                value={comment}
+                onChangeText={setComment}
+                multiline
+                numberOfLines={4}
+                textAlignVertical="top"
+              />
+
+              <Pressable
+                style={styles.submitButton}
+                onPress={handleSubmitReview}
+                disabled={createReviewMutation.isPending}
+              >
+                {createReviewMutation.isPending ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.submitButtonText}>Enviar Avaliação</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -215,5 +317,93 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#999',
     textAlign: 'center',
+  },
+  reviewButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#FFF8E1',
+    paddingVertical: 12,
+    borderRadius: 10,
+    marginTop: 8,
+  },
+  reviewButtonText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFB800',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: '#fff',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '80%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E0E0E0',
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#1a1a1a',
+  },
+  cancelText: {
+    fontSize: 16,
+    color: '#666',
+  },
+  modalBody: {
+    paddingHorizontal: 24,
+    paddingVertical: 24,
+    gap: 20,
+  },
+  ratingLabel: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#1a1a1a',
+    textAlign: 'center',
+  },
+  starsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 12,
+  },
+  commentLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#1a1a1a',
+  },
+  commentInput: {
+    backgroundColor: '#F8F9FA',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    fontSize: 16,
+    color: '#1a1a1a',
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+    minHeight: 100,
+  },
+  submitButton: {
+    backgroundColor: '#0066FF',
+    borderRadius: 12,
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  submitButtonText: {
+    color: '#fff',
+    fontSize: 17,
+    fontWeight: '700',
   },
 });

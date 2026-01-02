@@ -131,4 +131,63 @@ export const authRouter = createTRPCRouter({
       role: user.role,
     };
   }),
+
+  updateProfile: protectedProcedure
+    .input(
+      z.object({
+        name: z.string().min(2).optional(),
+        description: z.string().optional(),
+        categories: z.string().optional(),
+        location: z.string().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (input.name) {
+        await db
+          .update(users)
+          .set({ name: input.name })
+          .where(eq(users.id, ctx.user.userId));
+      }
+
+      if (ctx.user.role === 'provider' && (input.description || input.categories || input.location)) {
+        const provider = await db.query.providers.findFirst({
+          where: eq(providers.userId, ctx.user.userId),
+        });
+
+        if (provider) {
+          await db
+            .update(providers)
+            .set({
+              description: input.description !== undefined ? input.description : provider.description,
+              categories: input.categories !== undefined ? input.categories : provider.categories,
+              location: input.location !== undefined ? input.location : provider.location,
+            })
+            .where(eq(providers.id, provider.id));
+        }
+      }
+
+      return { success: true };
+    }),
+
+  getProviderProfile: protectedProcedure.query(async ({ ctx }) => {
+    if (ctx.user.role !== 'provider') {
+      throw new TRPCError({
+        code: 'FORBIDDEN',
+        message: 'Only providers can view provider profile',
+      });
+    }
+
+    const provider = await db.query.providers.findFirst({
+      where: eq(providers.userId, ctx.user.userId),
+    });
+
+    if (!provider) {
+      throw new TRPCError({
+        code: 'NOT_FOUND',
+        message: 'Provider profile not found',
+      });
+    }
+
+    return provider;
+  }),
 });
